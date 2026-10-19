@@ -535,6 +535,8 @@
     display: flex;
     gap: 8px;
     margin-bottom: 0.8rem;
+    align-items: center;
+    flex-wrap: wrap;
   }
   .btn-sm {
     font-family: var(--font-body);
@@ -555,14 +557,50 @@
     border-color: var(--accent);
     color: var(--accent);
   }
+  .btn-sm:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
   .btn-sm.copied {
     border-color: var(--ok-border);
     color: var(--ok-border);
   }
+
+  /* Spreadsheet sync */
+  .sync-config {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 1rem 1.2rem;
+    margin-bottom: 1rem;
+  }
+  .sync-config h3 {
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin: 0 0 0.4rem;
+  }
+  .sync-config input[type="text"] {
+    font-family: var(--font-mono);
+  }
+  .sync-status {
+    font-size: 0.8rem;
+  }
+  .sync-status.sync-ok { color: var(--ok-border); }
+  .sync-status.sync-err { color: var(--sev-critical); }
+  .setup-guide pre {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.6rem;
+    overflow-x: auto;
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    font-family: var(--font-mono);
+  }
 </style>
 
 <h1>つきあわせ</h1>
-<p class="subtitle">2つの表を検査・突き合わせ・仕分けします。データはブラウザ内で完結します。</p>
+<p class="subtitle">2つの表を検査・突き合わせ・仕分けします。データはブラウザ内で完結します(スプレッドシート連携を使う場合を除く)。</p>
 
 <div class="pipeline" id="pipeline">
   <div class="pipeline-step" id="step1">
@@ -629,7 +667,20 @@
   <div class="category-breakdown" id="categoryBreakdown"></div>
   <div class="result-actions" id="resultActions">
     <button class="btn-sm" id="btnCopy" onclick="copyResultsToClipboard()">📋 結果をコピー</button>
+    <button class="btn-sm" id="btnSync" onclick="syncToSheet()">📤 スプレッドシートに送る</button>
+    <span class="sync-status" id="syncStatus"></span>
   </div>
+
+  <div class="sync-config" id="syncConfig">
+    <h3>Googleスプレッドシート連携の設定（任意）</h3>
+    <p style="font-size:0.8rem;color:var(--fg-muted);margin:0 0 0.6rem">
+      ご自身のGoogleスプレッドシートに、結果を新しいシートとして追加できます。あなたのGoogleアカウントがClaudeの「コネクタ」でつながっていれば、下にスプレッドシートのURLを貼るだけで使えます（Apps Scriptの作成・デプロイは不要です）。はじめて使うときは、Claudeから接続の許可を確認する画面が出ることがあります。設定しない場合、このツールはこれまで通りブラウザ内だけで完結します。
+    </p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input type="text" id="sheetUrl" placeholder="GoogleスプレッドシートのURL（https://docs.google.com/spreadsheets/d/...）" style="flex:1;min-width:260px;padding:0.4rem 0.6rem;border:1px solid var(--border);border-radius:6px;font-size:0.8rem;background:var(--bg);color:var(--fg)">
+    </div>
+  </div>
+
   <div class="results-table-wrap">
     <table id="resultsTable">
       <thead id="resultHead"></thead>
@@ -639,7 +690,7 @@
   <div class="note">
     このツールの結論はすべて「要確認」です。最終判断は人がします。<br>
     対応候補はルールに基づく提案であり、割引・分割払い等の事情は考慮されていません。<br>
-    データはブラウザの中だけで処理され、外部には送信されません。
+    データは通常ブラウザの中だけで処理されます。「スプレッドシートに送る」を使った場合のみ、Claudeのコネクタ経由でご自身のGoogleスプレッドシートに結果が送信されます。
   </div>
 </div>
 
@@ -1542,6 +1593,136 @@ function copyResultsToClipboard() {
       btn.textContent = '📋 コピー';
     }, 2000);
   });
+}
+
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// Googleスプレッドシート連携（任意・Claudeのコネクタ経由）
+// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+(function restoreSavedSheetUrl() {
+  try {
+    const saved = localStorage.getItem('tsukiawase_sheet_url');
+    if (saved) {
+      const input = document.getElementById('sheetUrl');
+      if (input) input.value = saved;
+    }
+  } catch (e) {
+    // localStorageが使えない環境では何もしない（機能自体は動作する）
+  }
+})();
+
+function extractSpreadsheetId(raw) {
+  const m = raw.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (m) return m[1];
+  if (/^[a-zA-Z0-9-_]{20,}$/.test(raw.trim())) return raw.trim();
+  return null;
+}
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+
+function sheetErrorMessage(err) {
+  const code = err && err.code;
+  switch (code) {
+    case 'needs_reauth':
+      return 'Googleスプレッドシートの接続の再認証が必要です（claude.aiの設定→コネクタ）';
+    case 'server_not_connected':
+      return 'Googleスプレッドシートが接続されていません（claude.aiの設定→コネクタ で追加してください）';
+    case 'selection_required':
+      return '複数のGoogleアカウントが候補にあります。表示される選択画面からひとつ選んでください';
+    case 'approval_required':
+    case 'consent_required':
+      return '確認画面が出ていないか見てください。出ていたら「許可」を選び、もう一度お試しください';
+    case 'not_in_manifest':
+      return 'この機能はこの画面では許可されていません';
+    case 'blocked_by_policy':
+      return '組織のポリシーによりブロックされています';
+    case 'tool_error':
+      return 'スプレッドシートへの書き込みに失敗しました（URLとアクセス権限をご確認ください）';
+    case 'bad_request':
+      return '入力内容に問題があります（URLをご確認ください）';
+    case 'cancelled':
+      return '操作がキャンセルされました';
+    default:
+      return '通信エラーが発生しました。しばらくしてからもう一度お試しください';
+  }
+}
+
+async function syncToSheet() {
+  const urlInput = document.getElementById('sheetUrl');
+  const rawUrl = urlInput ? urlInput.value.trim() : '';
+  const statusEl = document.getElementById('syncStatus');
+  const btn = document.getElementById('btnSync');
+
+  if (!rawUrl) {
+    statusEl.textContent = 'GoogleスプレッドシートのURLを入力してください';
+    statusEl.className = 'sync-status sync-err';
+    return;
+  }
+  const spreadsheetId = extractSpreadsheetId(rawUrl);
+  if (!spreadsheetId) {
+    statusEl.textContent = 'URLの形式が正しくありません（https://docs.google.com/spreadsheets/d/... の形になっているか確認してください）';
+    statusEl.className = 'sync-status sync-err';
+    return;
+  }
+  if (!lastResults || !dataA || !dataB) {
+    statusEl.textContent = '先に「つきあわせ実行」を行ってください';
+    statusEl.className = 'sync-status sync-err';
+    return;
+  }
+
+  const sevLabelsJa = { critical: '要対応', warning: '要確認', info: '軽微', ok: '一致' };
+  const typeLabelsJa = { ok: '一致', 'only-a': '表Aのみ', 'only-b': '表Bのみ', diff: '表記ゆれ', check: '要確認' };
+  const headers = ['深刻度', '判定', ...dataA.headers, '│', ...dataB.headers, '理由', '対応候補'];
+  const rows = lastResults.map(r => {
+    const cells = [sevLabelsJa[r.severity] || r.severity, typeLabelsJa[r.type] || r.type];
+    for (let i = 0; i < dataA.headers.length; i++) cells.push(r.rowA ? (r.rowA[i] || '') : '');
+    cells.push('│');
+    for (let i = 0; i < dataB.headers.length; i++) cells.push(r.rowB ? (r.rowB[i] || '') : '');
+    cells.push(r.reasons.join(' / '));
+    cells.push(r.severity === 'ok' ? '' : (r.action || ''));
+    return cells;
+  });
+
+  btn.disabled = true;
+  statusEl.textContent = '送信中…';
+  statusEl.className = 'sync-status';
+
+  try {
+    if (typeof claude === 'undefined' || !claude.use) {
+      statusEl.textContent = 'この機能はClaude（Artifacts）上でこのツールを開いている場合のみ使えます（GitHub Pages版では利用できません）';
+      statusEl.className = 'sync-status sync-err';
+      return;
+    }
+    const mcp = await claude.use('mcp');
+    if (!mcp) {
+      statusEl.textContent = 'この機能は今の表示方法では使えません（claude.aiでこのツールを開いた状態でお試しください）';
+      statusEl.className = 'sync-status sync-err';
+      return;
+    }
+
+    const now = new Date();
+    const sheetTitle = now.getFullYear() + pad2(now.getMonth() + 1) + pad2(now.getDate())
+      + '_' + pad2(now.getHours()) + pad2(now.getMinutes()) + pad2(now.getSeconds()) + '_結果';
+
+    await mcp.callTool('Google Sheets', 'update_spreadsheet', {
+      spreadsheetId: spreadsheetId,
+      requests: [{ addSheet: { properties: { title: sheetTitle } } }]
+    });
+
+    await mcp.callTool('Google Sheets', 'update_values', {
+      spreadsheetId: spreadsheetId,
+      range: "'" + sheetTitle + "'!A1",
+      values: [headers, ...rows]
+    });
+
+    statusEl.textContent = '✓ 「' + sheetTitle + '」シートに送信しました';
+    statusEl.className = 'sync-status sync-ok';
+    try { localStorage.setItem('tsukiawase_sheet_url', rawUrl); } catch (e) {}
+  } catch (err) {
+    statusEl.textContent = '✗ ' + sheetErrorMessage(err);
+    statusEl.className = 'sync-status sync-err';
+  } finally {
+    btn.disabled = false;
+  }
 }
 </script>
 
