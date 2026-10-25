@@ -174,6 +174,7 @@
   }
   @media (max-width: 600px) {
     .drop-zone-wrap { grid-template-columns: 1fr; }
+    #resultsTable { width: auto; min-width: 100%; }
     .pipeline { font-size: 0.7rem; }
     .pipeline-step { padding: 0.3rem 0.5rem; }
   }
@@ -420,6 +421,9 @@
     border-bottom: 1px solid var(--border);
     vertical-align: top;
   }
+  /* 氏名・電話番号などが1文字ずつ折り返されないようにする(理由の列だけは折り返す) */
+  #resultsTable td { white-space: nowrap; }
+  #resultsTable td.reason { white-space: normal; min-width: 14em; }
   tr.row-ok { background: var(--ok); }
   tr.row-only-a { background: var(--only-a); }
   tr.row-only-b { background: var(--only-b); }
@@ -600,7 +604,7 @@
 </style>
 
 <h1>つきあわせ</h1>
-<p class="subtitle">2つの表を検査・突き合わせ・仕分けします。データはブラウザ内で完結します(スプレッドシート連携を使う場合を除く)。</p>
+<p class="subtitle">2つの表を検査・突き合わせ・仕分けします。データはブラウザ内で完結します<span class="sheet-only">(スプレッドシート連携を使う場合を除く)</span>。</p>
 
 <div class="pipeline" id="pipeline">
   <div class="pipeline-step" id="step1">
@@ -667,11 +671,11 @@
   <div class="category-breakdown" id="categoryBreakdown"></div>
   <div class="result-actions" id="resultActions">
     <button class="btn-sm" id="btnCopy" onclick="copyResultsToClipboard()">📋 結果をコピー</button>
-    <button class="btn-sm" id="btnSync" onclick="syncToSheet()">📤 スプレッドシートに送る</button>
+    <button class="btn-sm sheet-only" id="btnSync" onclick="syncToSheet()">📤 スプレッドシートに送る</button>
     <span class="sync-status" id="syncStatus"></span>
   </div>
 
-  <div class="sync-config" id="syncConfig">
+  <div class="sync-config sheet-only" id="syncConfig">
     <h3>Googleスプレッドシート連携の設定（任意）</h3>
     <p style="font-size:0.8rem;color:var(--fg-muted);margin:0 0 0.6rem">
       ご自身のGoogleスプレッドシートに、結果を新しいシートとして追加できます。あなたのGoogleアカウントがClaudeの「コネクタ」でつながっていれば、下にスプレッドシートのURLを貼るだけで使えます（Apps Scriptの作成・デプロイは不要です）。はじめて使うときは、Claudeから接続の許可を確認する画面が出ることがあります。設定しない場合、このツールはこれまで通りブラウザ内だけで完結します。
@@ -690,11 +694,18 @@
   <div class="note">
     このツールの結論はすべて「要確認」です。最終判断は人がします。<br>
     対応候補はルールに基づく提案であり、割引・分割払い等の事情は考慮されていません。<br>
-    データは通常ブラウザの中だけで処理されます。「スプレッドシートに送る」を使った場合のみ、Claudeのコネクタ経由でご自身のGoogleスプレッドシートに結果が送信されます。
+    データは通常ブラウザの中だけで処理されます。<span class="sheet-only">「スプレッドシートに送る」を使った場合のみ、Claudeのコネクタ経由でご自身のGoogleスプレッドシートに結果が送信されます。</span>
   </div>
 </div>
 
 <script>
+// CSVの中身をHTMLとして解釈させないための変換(<, >, &, ", ' を文字として表示する)
+function esc(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Step 0 ── CSV Parser
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -794,7 +805,7 @@ function showCleanReport(reportA, reportB) {
 
     for (const issue of report.issues) {
       const icon = issue.type === 'fixed' ? '✓' : '⚠';
-      html += '<div class="clean-issue">' + icon + ' ' + issue.msg + '</div>';
+      html += '<div class="clean-issue">' + icon + ' ' + esc(issue.msg) + '</div>';
     }
     return html;
   }
@@ -1076,7 +1087,7 @@ function detectPriceColumns() {
       [...categories].sort().forEach(cat => {
         const div = document.createElement('div');
         div.className = 'price-row';
-        div.innerHTML = '<span style="min-width:80px">' + cat + '</span> = <input type="number" data-category="' + cat + '" placeholder="金額"> 円';
+        div.innerHTML = '<span style="min-width:80px">' + esc(cat) + '</span> = <input type="number" data-category="' + esc(cat) + '" placeholder="金額"> 円';
         container.appendChild(div);
       });
       panel.classList.add('show');
@@ -1466,12 +1477,12 @@ function renderResults(results, colMap) {
   });
 
   categoryBreakdown.innerHTML = Object.entries(catCounts)
-    .map(([cat, n]) => '<span class="cat-tag">' + cat + ' ' + n + '</span>')
+    .map(([cat, n]) => '<span class="cat-tag">' + esc(cat) + ' ' + n + '</span>')
     .join('');
 
   // Table
   const allCols = ['', '判定', ...dataA.headers, '｜', ...dataB.headers, '理由', '対応'];
-  thead.innerHTML = '<tr>' + allCols.map(c => '<th>' + c + '</th>').join('') + '</tr>';
+  thead.innerHTML = '<tr>' + allCols.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr>';
 
   tbody.innerHTML = '';
   const typeLabels = {
@@ -1488,30 +1499,30 @@ function renderResults(results, colMap) {
     const [label, badgeClass] = typeLabels[r.type];
 
     // Severity dot
-    let cells = '<td><span class="sev-dot sev-dot-' + r.severity + '" title="' + r.category + '"></span></td>';
+    let cells = '<td><span class="sev-dot sev-dot-' + r.severity + '" title="' + esc(r.category) + '"></span></td>';
 
     // Type badge
     cells += '<td><span class="badge ' + badgeClass + '">' + label + '</span></td>';
 
     // A columns
     for (let i = 0; i < dataA.headers.length; i++) {
-      cells += '<td>' + (r.rowA ? (r.rowA[i] || '') : '') + '</td>';
+      cells += '<td>' + esc(r.rowA ? (r.rowA[i] || '') : '') + '</td>';
     }
     cells += '<td style="color:var(--fg-muted)">│</td>';
 
     // B columns
     for (let i = 0; i < dataB.headers.length; i++) {
-      cells += '<td>' + (r.rowB ? (r.rowB[i] || '') : '') + '</td>';
+      cells += '<td>' + esc(r.rowB ? (r.rowB[i] || '') : '') + '</td>';
     }
 
     // Reasons
-    cells += '<td class="reason">' + r.reasons.join('<br>') + '</td>';
+    cells += '<td class="reason">' + r.reasons.map(esc).join('<br>') + '</td>';
 
     // Action
     if (r.severity === 'ok') {
       cells += '<td></td>';
     } else {
-      cells += '<td><span class="action-tag action-' + r.severity + '">' + r.action + '</span></td>';
+      cells += '<td><span class="action-tag action-' + r.severity + '">' + esc(r.action) + '</span></td>';
     }
 
     tr.innerHTML = cells;
@@ -1598,6 +1609,13 @@ function copyResultsToClipboard() {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Googleスプレッドシート連携（任意・Claudeのコネクタ経由）
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// Claude(Artifacts)上で開いたときだけ連携機能が使えるため、それ以外では関連する表示を隠す
+(function hideSheetFeatureWhenUnavailable() {
+  const available = (typeof claude !== 'undefined') && claude && typeof claude.use === 'function';
+  if (available) return;
+  document.querySelectorAll('.sheet-only').forEach(el => { el.style.display = 'none'; });
+})();
+
 (function restoreSavedSheetUrl() {
   try {
     const saved = localStorage.getItem('tsukiawase_sheet_url');
