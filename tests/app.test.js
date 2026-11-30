@@ -1,0 +1,146 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadApp } = require('./load.js');
+
+const app = loadApp();
+// vm内で作られた配列・オブジェクトと比べるため、JSONにしてから厳密比較する
+const same = (actual, expected) => assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), expected);
+
+test('esc: HTMLとして解釈される文字を変換する', () => {
+  assert.equal(app.esc('<b>"a"&\'</b>'), '&lt;b&gt;&quot;a&quot;&amp;&#39;&lt;/b&gt;');
+  assert.equal(app.esc(null), '');
+  assert.equal(app.esc(12), '12');
+});
+
+test('parseCSV: 基本・BOM・CRLF・空行・クォート', () => {
+  const r = app.parseCSV('﻿氏名,金額\r\n"山田, 太郎","1,000"\r\n\r\n花子,"a""b"\r\n');
+  same(r.headers, ['氏名', '金額']);
+  same(r.data, [['山田, 太郎', '1,000'], ['花子', 'a"b']]);
+});
+
+test('parseCSV: 空入力でも落ちない', () => {
+  const r = app.parseCSV('');
+  same(r.headers, []);
+  same(r.data, []);
+});
+
+test('cleanData: 列数不足の補完・列数超過の警告', () => {
+  const p = { headers: ['a', 'b', 'c'], data: [['1', '2'], ['1', '2', '3', '4']] };
+  const rep = app.cleanData(p);
+  same(p.data[0], ['1', '2', '']);
+  assert.ok(rep.issues.some((i) => i.type === 'fixed' && i.msg.includes('2行目')));
+  assert.ok(rep.issues.some((i) => i.type === 'warn' && i.msg.includes('3行目')));
+});
+
+test('cleanData: 完全重複と空行を除去する', () => {
+  const p = { headers: ['a', 'b'], data: [['1', '2'], ['1', '2'], ['', ''], ['3', '4']] };
+  const rep = app.cleanData(p);
+  same(p.data, [['1', '2'], ['3', '4']]);
+  assert.equal(rep.original, 4);
+  assert.equal(rep.final, 2);
+  assert.ok(rep.issues.some((i) => i.msg.includes('完全重複 1行')));
+  assert.ok(rep.issues.some((i) => i.msg.includes('空行 1行')));
+});
+
+test('normalize: 全角半角・空白・ハイフン・大文字小文字をそろえる', () => {
+  assert.equal(app.normalize('ＡＢＣ　０９０ー１２３４'), 'abc090-1234');
+  assert.equal(app.normalize(' Tel '), 'tel');
+  assert.equal(app.normalize(5), '5');
+});
+
+test('kanjiNormalize: 異体字・名前の表記ゆれを同一視する', () => {
+  assert.equal(app.kanjiNormalize('渡邊'), app.kanjiNormalize('渡辺'));
+  assert.equal(app.kanjiNormalize('齋藤'), app.kanjiNormalize('斎藤'));
+  assert.equal(app.kanjiNormalize('裕子'), app.kanjiNormalize('優子'));
+  assert.notEqual(app.kanjiNormalize('山田'), app.kanjiNormalize('山本'));
+});
+
+test('findMatchingCol: 完全一致・正規化一致・同義語・該当なし', () => {
+  assert.equal(app.findMatchingCol('氏名', ['氏名', 'x']), '氏名');
+  assert.equal(app.findMatchingCol('TEL', ['ｔｅｌ']), 'ｔｅｌ');
+  assert.equal(app.findMatchingCol('氏名', ['名前', 'x']), '名前');
+  assert.equal(app.findMatchingCol('電話番号', ['TEL']), 'TEL');
+  assert.equal(app.findMatchingCol('住所', ['氏名']), null);
+});
+
+test('classifyResult: 一致は ok', () => {
+  same(app.classifyResult({ type: 'ok' }), { severity: 'ok', category: '一致', action: '—' });
+});
+
+test('classifyResult: 理由ごとの分類', () => {
+  const c = (reason) => app.classifyResult({ type: 'ng', reasons: [reason] });
+  assert.equal(c('表Aにのみ存在').category, '未入金');
+  assert.equal(c('表Aにのみ存在').severity, 'critical');
+  assert.equal(c('表Bにのみ存在').category, '照合不能');
+  assert.equal(c('金額過少 (-100円)').category, '金額不足');
+  assert.equal(c('金額過多 (+100円)').category, '金額過多');
+  assert.equal(c('氏名: 値が異なる「a」↔「b」').category, 'データ不一致');
+  assert.equal(c('同姓同名のため判断できません').category, '同姓同名');
+  assert.equal(c('電話: 電話列に電話番号でない値').category, '入力ミス');
+  assert.equal(c('氏名: 表記ゆれ「a」↔「b」').severity, 'info');
+});
+
+test('classifyResult: 複数の理由は最も重い分類を採用する', () => {
+  const r = app.classifyResult({ type: 'ng', reasons: ['氏名: 表記ゆれ', '金額過少 (-1円)'] });
+  assert.equal(r.severity, 'critical');
+  assert.equal(r.category, '金額不足');
+});
+
+test('classifyResult: 未知の理由は要確認(warning)', () => {
+  const r = app.classifyResult({ type: 'ng', reasons: ['未知'] });
+  same(r, { severity: 'warning', category: '要確認', action: '個別確認' });
+});
+
+function setupTables() {
+  app.setData(
+    { headers: ['氏名', '電話', 'コース', '金額'], data: [] },
+    { headers: ['名前', '電話番号', 'コース', '金額'], data: [] }
+  );
+  return { 氏名: '名前', 電話: '電話番号', コース: 'コース', 金額: '金額' };
+}
+
+test('compareRows: 完全一致は差分なし', () => {
+  const colMap = setupTables();
+  same(app.compareRows(['山田', '090-1', 'A', '1000'], ['山田', '090-1', 'A', '1000'], colMap, {}), []);
+});
+
+test('compareRows: 表記ゆれ(全角半角・異体字)', () => {
+  const colMap = setupTables();
+  const d = app.compareRows(['渡邊', '090-1', 'A', '1000'], ['渡辺', '０９０-１', 'A', '1000'], colMap, {});
+  assert.equal(d.length, 2);
+  assert.ok(d.every((x) => x.includes('表記ゆれ')));
+});
+
+test('compareRows: 値の違いと電話列の不正値', () => {
+  const colMap = setupTables();
+  const d = app.compareRows(['山田', '090-1', 'A', '1000'], ['山本', 'なし', 'B', '1000'], colMap, {});
+  assert.ok(d.some((x) => x.startsWith('氏名: 値が異なる')));
+  assert.ok(d.some((x) => x.includes('電話番号でない値')));
+  assert.ok(d.some((x) => x.startsWith('コース: 値が異なる')));
+});
+
+test('compareRows: 金額の過少・過多・適正', () => {
+  const colMap = setupTables();
+  const price = { A: 1000 };
+  const low = app.compareRows(['x', '1', 'A', '1000'], ['x', '1', 'A', '800'], colMap, price);
+  assert.ok(low.some((x) => x.includes('過少') && x.includes('-200')));
+  const high = app.compareRows(['x', '1', 'A', '1000'], ['x', '1', 'A', '1500'], colMap, price);
+  assert.ok(high.some((x) => x.includes('過多') && x.includes('+500')));
+  const ok = app.compareRows(['x', '1', 'A', '1000'], ['x', '1', 'A', '1000'], colMap, price);
+  same(ok, []);
+});
+
+test('extractSpreadsheetId: URL・ID直接・不正値', () => {
+  const id = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  assert.equal(app.extractSpreadsheetId('https://docs.google.com/spreadsheets/d/' + id + '/edit'), id);
+  assert.equal(app.extractSpreadsheetId(' ' + id + ' '), id);
+  assert.equal(app.extractSpreadsheetId('short'), null);
+});
+
+test('sheetErrorMessage: コードごとのメッセージと既定値', () => {
+  assert.match(app.sheetErrorMessage({ code: 'needs_reauth' }), /再認証/);
+  assert.match(app.sheetErrorMessage({ code: 'tool_error' }), /書き込みに失敗/);
+  assert.match(app.sheetErrorMessage({ code: 'cancelled' }), /キャンセル/);
+  assert.match(app.sheetErrorMessage(null), /通信エラー/);
+  assert.equal(app.pad2(5), '05');
+});
