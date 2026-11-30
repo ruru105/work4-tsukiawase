@@ -712,28 +712,39 @@ function esc(v) {
 function parseCSV(text) {
   // Remove BOM if present
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  // 引用符の中の改行(Excelのセル内改行)で行が割れないよう、全体を1文字ずつ読む。
+  // 引用符の外の CRLF / CR は行の区切り、引用符の中の改行はセルの一部(\n に統一)。
   const rows = [];
-  for (const line of lines) {
-    if (line.trim() === '') continue;
-    const cells = [];
-    let current = '';
-    let inQuotes = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (inQuotes) {
-        if (ch === '"' && line[i + 1] === '"') { current += '"'; i++; }
-        else if (ch === '"') { inQuotes = false; }
-        else { current += ch; }
-      } else {
-        if (ch === '"') { inQuotes = true; }
-        else if (ch === ',') { cells.push(current); current = ''; }
-        else { current += ch; }
-      }
-    }
+  let cells = [];
+  let current = '';
+  let inQuotes = false;
+  let sawQuote = false;
+  const endRow = () => {
     cells.push(current);
-    rows.push(cells.map(c => c.trim()));
+    // 引用符なしで空白だけの行は無視する(従来どおり)
+    if (!(cells.length === 1 && !sawQuote && cells[0].trim() === '')) {
+      rows.push(cells.map(c => c.trim()));
+    }
+    cells = [];
+    current = '';
+    sawQuote = false;
+  };
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"' && text[i + 1] === '"') { current += '"'; i++; }
+      else if (ch === '"') { inQuotes = false; }
+      else if (ch === '\r') { current += '\n'; if (text[i + 1] === '\n') i++; }
+      else { current += ch; }
+    } else {
+      if (ch === '"') { inQuotes = true; sawQuote = true; }
+      else if (ch === ',') { cells.push(current); current = ''; }
+      else if (ch === '\r') { endRow(); if (text[i + 1] === '\n') i++; }
+      else if (ch === '\n') { endRow(); }
+      else { current += ch; }
+    }
   }
+  if (current !== '' || cells.length > 0 || sawQuote) endRow();
   return { headers: rows[0] || [], data: rows.slice(1) };
 }
 

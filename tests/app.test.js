@@ -18,6 +18,21 @@ test('parseCSV: 基本・BOM・CRLF・空行・クォート', () => {
   same(r.data, [['山田, 太郎', '1,000'], ['花子', 'a"b']]);
 });
 
+test('parseCSV: 引用符内のセル内改行で行が割れない(LF / CRLF / CR)', () => {
+  const expected = [['山田', '東京都\n新宿区', '1,000'], ['花子', '大阪府', '2,000']];
+  for (const nl of ['\n', '\r\n', '\r']) {
+    const text = '氏名,住所,金額' + nl + '山田,"東京都' + nl + '新宿区","1,000"' + nl + '花子,大阪府,"2,000"' + nl;
+    const r = app.parseCSV(text);
+    same(r.headers, ['氏名', '住所', '金額']);
+    same(r.data, expected);
+  }
+});
+
+test('parseCSV: 末尾に改行がなくても最終行を読む', () => {
+  const r = app.parseCSV('a,b\n1,"x\ny"');
+  same(r.data, [['1', 'x\ny']]);
+});
+
 test('parseCSV: 空入力でも落ちない', () => {
   const r = app.parseCSV('');
   same(r.headers, []);
