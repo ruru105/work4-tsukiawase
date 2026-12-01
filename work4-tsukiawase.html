@@ -654,6 +654,7 @@
   <h3>突き合わせのキー列を選んでください（複数可）</h3>
   <div class="cols" id="keyCols"></div>
   <p style="font-size:0.8rem;color:var(--fg-muted);margin:0.5rem 0 0">同じ人を判断するために使う列を選びます</p>
+  <div id="keyHint" style="font-size:0.8rem;color:var(--fg-muted);margin:0.5rem 0 0"></div>
 </div>
 
 <div class="price-config" id="priceConfig">
@@ -1046,10 +1047,43 @@ function setPipelineStep(step) {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // Key column & price config
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// 表Aと表Bの列名を見比べて、同じ列として扱えるもの・片方にしかないものに分ける
+function describeColumnMatching(headersA, headersB) {
+  const pairs = [];
+  const usedB = new Set();
+  for (const ha of headersA) {
+    const hb = findMatchingCol(ha, headersB);
+    if (hb) { pairs.push([ha, hb]); usedB.add(hb); }
+  }
+  const matchedA = new Set(pairs.map(p => p[0]));
+  return {
+    pairs,
+    onlyA: headersA.filter(h => !matchedA.has(h)),
+    onlyB: headersB.filter(h => !usedB.has(h)),
+  };
+}
+
+function showColumnHint() {
+  const el = document.getElementById('keyHint');
+  if (!el) return;
+  const m = describeColumnMatching(dataA.headers, dataB.headers);
+  const lines = [];
+  if (m.pairs.length === 0) {
+    lines.push('⚠ 表Aと表Bに、同じ列として扱える列が見つかりません。列名をそろえる(例: どちらも「氏名」にする)と、突き合わせできます。');
+  } else {
+    const renamed = m.pairs.filter(p => p[0] !== p[1]).map(p => '「' + p[0] + '」と「' + p[1] + '」');
+    if (renamed.length) lines.push('同じ列として扱う: ' + renamed.join('、'));
+    if (m.onlyA.length) lines.push('表Aにだけある列: ' + m.onlyA.map(h => '「' + h + '」').join(''));
+    if (m.onlyB.length) lines.push('表Bにだけある列: ' + m.onlyB.map(h => '「' + h + '」').join(''));
+  }
+  el.innerHTML = lines.map(l => '<div>' + esc(l) + '</div>').join('');
+}
+
 function showKeySelect() {
   const panel = document.getElementById('keySelect');
   const container = document.getElementById('keyCols');
   container.innerHTML = '';
+  showColumnHint();
 
   const allHeaders = [...new Set([...dataA.headers, ...dataB.headers])];
   selectedKeys = [];
@@ -1227,6 +1261,15 @@ function run() {
         }
       }
     }
+  }
+
+  if (keyColsA.length === 0) {
+    // 突き合わせの目印になる列がない場合は、全行が同じ人として扱われてしまうため、実行せず案内する
+    const hint = document.getElementById('keyHint');
+    if (hint) {
+      hint.innerHTML = '<div style="color:var(--critical, #c0392b);font-weight:600">⚠ キー列が決まっていません。上の列から、両方の表にある列(例: 氏名)を選んでから、もう一度「つきあわせ実行」を押してください。</div>';
+    }
+    return;
   }
 
   function makeKey(row, indices) {
