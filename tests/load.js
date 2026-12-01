@@ -20,7 +20,7 @@ function loadApp() {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   const code = scripts[scripts.length - 1];
   const stub = makeStub();
-  const ctx = vm.createContext({ document: stub, window: stub, navigator: stub, console });
+  const ctx = vm.createContext({ document: stub, window: stub, navigator: stub, console, TextDecoder });
   vm.runInContext(code, ctx);
   // let で宣言された状態変数(dataA など)にテストから触れるようにする
   ctx.setData = (a, b) => {

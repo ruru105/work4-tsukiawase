@@ -889,6 +889,20 @@ let selectedKeys = [];
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // File loading
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+// 日本語版Excelの「CSV(コンマ区切り)」はUTF-8ではなくShift_JIS系で保存される。
+// UTF-8として読めなければShift_JIS系で読み直す(どちらでも読めない場合は null)。
+function decodeCsvBytes(buffer) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch (e) {
+    try {
+      return new TextDecoder('shift_jis', { fatal: true }).decode(buffer);
+    } catch (e2) {
+      return null;
+    }
+  }
+}
+
 function setupDrop(zoneId, inputId, infoId, which) {
   const zone = document.getElementById(zoneId);
   const input = document.getElementById(inputId);
@@ -898,14 +912,19 @@ function setupDrop(zoneId, inputId, infoId, which) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = function(e) {
-      const parsed = parseCSV(e.target.result);
+      const text = decodeCsvBytes(e.target.result);
+      if (text === null) {
+        info.textContent = file.name + ' の文字コードを判定できませんでした。UTF-8またはExcelの標準で保存し直してください';
+        return;
+      }
+      const parsed = parseCSV(text);
       if (which === 'A') dataA = parsed;
       else dataB = parsed;
       zone.classList.add('loaded');
       info.textContent = file.name + ' (' + parsed.data.length + '行)';
       checkReady();
     };
-    reader.readAsText(file, 'UTF-8');
+    reader.readAsArrayBuffer(file);
   }
 
   input.addEventListener('change', () => handleFile(input.files[0]));
