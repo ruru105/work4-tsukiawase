@@ -70,6 +70,33 @@ test('kanjiNormalize: 異体字・名前の表記ゆれを同一視する', () =
   assert.notEqual(app.kanjiNormalize('山田'), app.kanjiNormalize('山本'));
 });
 
+test('describeColumnMatching: 同じ列・片方にだけある列に分ける', () => {
+  const m = app.describeColumnMatching(['氏名', 'コース', '電話番号'], ['名前', 'コース', '備考']);
+  same(m.pairs, [['氏名', '名前'], ['コース', 'コース']]);
+  same(m.onlyA, ['電話番号']);
+  same(m.onlyB, ['備考']);
+});
+
+test('describeColumnMatching: 対応する列が1つもない場合', () => {
+  const m = app.describeColumnMatching(['a', 'b'], ['x', 'y']);
+  same(m.pairs, []);
+  same(m.onlyA, ['a', 'b']);
+  same(m.onlyB, ['x', 'y']);
+});
+
+test('samples: サンプルCSVが読み込め、列の対応も取れる', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'samples', f), 'utf8');
+  const a = app.parseCSV(read('sample_表A_申込名簿.csv'));
+  const b = app.parseCSV(read('sample_表B_入金表.csv'));
+  assert.equal(a.data.length, 12);
+  assert.equal(b.data.length, 13);
+  same(a.headers, ['氏名', 'コース', '金額', '電話番号']);
+  const m = app.describeColumnMatching(a.headers, b.headers);
+  assert.equal(m.pairs.length, 4);
+});
+
 test('findMatchingCol: 完全一致・正規化一致・同義語・該当なし', () => {
   assert.equal(app.findMatchingCol('氏名', ['氏名', 'x']), '氏名');
   assert.equal(app.findMatchingCol('TEL', ['ｔｅｌ']), 'ｔｅｌ');
