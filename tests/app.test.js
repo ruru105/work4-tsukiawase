@@ -33,6 +33,20 @@ test('parseCSV: 末尾に改行がなくても最終行を読む', () => {
   same(r.data, [['1', 'x\ny']]);
 });
 
+test('decodeCsvBytes: UTF-8(BOM付き含む)とExcel標準のShift_JIS系を読み分ける', () => {
+  const utf8 = Buffer.from('氏名,金額\n山田,100\n', 'utf8');
+  assert.equal(app.decodeCsvBytes(utf8), '氏名,金額\n山田,100\n');
+  const withBom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), utf8]);
+  assert.equal(app.parseCSV(app.decodeCsvBytes(withBom)).headers[0], '氏名');
+  // Shift_JIS系(Excelの「CSV(コンマ区切り)」)。「氏名,点」+改行
+  const sjis = Buffer.from([0x8e, 0x81, 0x96, 0xbc, 0x2c, 0x93, 0x5f, 0x0a]);
+  assert.equal(app.decodeCsvBytes(sjis), '氏名,点\n');
+});
+
+test('decodeCsvBytes: どちらでも読めない場合は null', () => {
+  assert.equal(app.decodeCsvBytes(Buffer.from([0x81, 0x20])), null);
+});
+
 test('parseCSV: 空入力でも落ちない', () => {
   const r = app.parseCSV('');
   same(r.headers, []);
