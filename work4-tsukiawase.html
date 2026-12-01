@@ -655,6 +655,7 @@
   <div class="cols" id="keyCols"></div>
   <p style="font-size:0.8rem;color:var(--fg-muted);margin:0.5rem 0 0">同じ人を判断するために使う列を選びます</p>
   <div id="keyHint" style="font-size:0.8rem;color:var(--fg-muted);margin:0.5rem 0 0"></div>
+  <div id="keyWarn" style="font-size:0.8rem;margin:0.5rem 0 0"></div>
 </div>
 
 <div class="price-config" id="priceConfig">
@@ -1083,6 +1084,8 @@ function showKeySelect() {
   const panel = document.getElementById('keySelect');
   const container = document.getElementById('keyCols');
   container.innerHTML = '';
+  const warn = document.getElementById('keyWarn');
+  if (warn) warn.innerHTML = '';
   showColumnHint();
 
   const allHeaders = [...new Set([...dataA.headers, ...dataB.headers])];
@@ -1265,7 +1268,7 @@ function run() {
 
   if (keyColsA.length === 0) {
     // 突き合わせの目印になる列がない場合は、全行が同じ人として扱われてしまうため、実行せず案内する
-    const hint = document.getElementById('keyHint');
+    const hint = document.getElementById('keyWarn');
     if (hint) {
       hint.innerHTML = '<div style="color:var(--critical, #c0392b);font-weight:600">⚠ キー列が決まっていません。上の列から、両方の表にある列(例: 氏名)を選んでから、もう一度「つきあわせ実行」を押してください。</div>';
     }
