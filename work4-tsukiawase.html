@@ -1618,10 +1618,24 @@ function renderResults(results, colMap) {
 let lastResults = null;
 let lastColMap = null;
 
+// Excelなどに貼り付け・開いたときに崩れないよう、セルを書き出し用に整える。
+//  - 区切り文字・引用符・改行(タブ・CR・LF)を含むセルは、引用符で囲む(中の引用符は二重にする)
+//  - 先頭が = + - @ のセルは、数式として実行されないよう先頭に ' を付ける(普通の数値は除く)
+function toSheetCell(value, sep) {
+  let v = value == null ? '' : String(value);
+  // タブ区切りのとき、セル内のタブは貼り付けで捨てられて単語がつながるため、空白に置き換える
+  if (sep === '\t') v = v.replace(/\t/g, ' ');
+  if (/^[=+\-@]/.test(v) && !/^[+-]?\d+(\.\d+)?$/.test(v)) v = "'" + v;
+  if (v.includes(sep) || /["\n\r\t]/.test(v)) {
+    return '"' + v.replace(/"/g, '""') + '"';
+  }
+  return v;
+}
+
 function buildResultsText(sep) {
   if (!lastResults || !dataA || !dataB) return '';
   const headers = ['深刻度', '判定', ...dataA.headers, '│', ...dataB.headers, '理由', '対応候補'];
-  const rows = [headers.join(sep)];
+  const rows = [headers.map(h => toSheetCell(h, sep)).join(sep)];
 
   const sevLabelsJa = { critical: '要対応', warning: '要確認', info: '軽微', ok: '一致' };
   const typeLabelsJa = { ok: '一致', 'only-a': '表Aのみ', 'only-b': '表Bのみ', diff: '表記ゆれ', check: '要確認' };
@@ -1641,17 +1655,7 @@ function buildResultsText(sep) {
     cells.push(r.reasons.join(' / '));
     cells.push(r.severity === 'ok' ? '' : (r.action || ''));
 
-    // CSV: quote cells containing sep or quotes
-    if (sep === ',') {
-      rows.push(cells.map(c => {
-        if (c.includes(',') || c.includes('"') || c.includes('\n')) {
-          return '"' + c.replace(/"/g, '""') + '"';
-        }
-        return c;
-      }).join(','));
-    } else {
-      rows.push(cells.join(sep));
-    }
+    rows.push(cells.map(c => toSheetCell(c, sep)).join(sep));
   }
   return rows.join('\n');
 }
