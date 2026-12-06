@@ -71,6 +71,30 @@ test('cleanData: 完全重複と空行を除去する', () => {
   assert.ok(rep.issues.some((i) => i.msg.includes('空行 1行')));
 });
 
+test('cleanData: セルの境界が違う行は別の行として残す(タブ区切りの連結で衝突しない)', () => {
+  // 「北[タブ]営業 / 確認済」と「北 / 営業[タブ]確認済」は、セルをタブでつなぐと同じ文字列になる
+  const p = { headers: ['a', 'b'], data: [['北\t営業', '確認済'], ['北', '営業\t確認済']] };
+  const rep = app.cleanData(p);
+  same(p.data, [['北\t営業', '確認済'], ['北', '営業\t確認済']]);
+  assert.equal(rep.final, 2);
+  assert.ok(!rep.issues.some((i) => i.msg.includes('完全重複')));
+  // 本当に同じ行は、これまでどおり除去する
+  const q = { headers: ['a', 'b'], data: [['北\t営業', '確認済'], ['北\t営業', '確認済']] };
+  app.cleanData(q);
+  assert.equal(q.data.length, 1);
+});
+
+test('makeMatchKey: セルの境界が違う組み合わせは別のキーになる(区切り文字の衝突)', () => {
+  // 表A「北|営業 / 確認済」と表B「北 / 営業|確認済」は、'|' でつなぐと同じ文字列になる
+  const keyA = app.makeMatchKey(['北|営業', '確認済'], [0, 1]);
+  const keyB = app.makeMatchKey(['北', '営業|確認済'], [0, 1]);
+  assert.notEqual(keyA, keyB);
+  // 同じセルの組み合わせは、全角半角・異体字をそろえたうえで同じキーになる
+  assert.equal(app.makeMatchKey(['渡邊', 'Ａ'], [0, 1]), app.makeMatchKey(['渡辺', 'a'], [0, 1]));
+  // 列の指定に従い、範囲外・空のセルでも落ちない
+  assert.equal(app.makeMatchKey(['x'], [0, 1]), app.makeMatchKey(['x', ''], [0, 1]));
+});
+
 test('normalize: 全角半角・空白・ハイフン・大文字小文字をそろえる', () => {
   assert.equal(app.normalize('ＡＢＣ　０９０ー１２３４'), 'abc090-1234');
   assert.equal(app.normalize(' Tel '), 'tel');

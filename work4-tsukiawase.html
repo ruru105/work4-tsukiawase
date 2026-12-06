@@ -771,7 +771,8 @@ function cleanData(parsed) {
   const seen = new Set();
   const before = parsed.data.length;
   parsed.data = parsed.data.filter(row => {
-    const key = row.join('\t');
+    // セルの境界を保つ(区切り文字でつなぐと、セル内にその文字がある別の行と衝突する)
+    const key = JSON.stringify(row);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -1244,6 +1245,12 @@ function classifyResult(r) {
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 document.getElementById('runBtn').addEventListener('click', run);
 
+// つきあわせのキー。セルの境界を保つため、区切り文字でつながず配列のまま文字列化する
+// (「北|営業」+「確認済」と「北」+「営業|確認済」が同じキーになるのを防ぐ)
+function makeMatchKey(row, indices) {
+  return JSON.stringify(indices.map(ki => kanjiNormalize(row[ki] || '')));
+}
+
 function run() {
   if (!dataA || !dataB) return;
   setPipelineStep(2);
@@ -1294,23 +1301,19 @@ function run() {
     return;
   }
 
-  function makeKey(row, indices) {
-    return indices.map(ki => kanjiNormalize(row[ki] || '')).join('|');
-  }
-
   const idxA_keys = keyColsA.map(k => k.idxA);
   const idxB_keys = keyColsA.map(k => k.idxB);
 
   const groupA = {};
   dataA.data.forEach((row, i) => {
-    const key = makeKey(row, idxA_keys);
+    const key = makeMatchKey(row, idxA_keys);
     if (!groupA[key]) groupA[key] = [];
     groupA[key].push({ row, idx: i });
   });
 
   const groupB = {};
   dataB.data.forEach((row, i) => {
-    const key = makeKey(row, idxB_keys);
+    const key = makeMatchKey(row, idxB_keys);
     if (!groupB[key]) groupB[key] = [];
     groupB[key].push({ row, idx: i });
   });
@@ -1348,7 +1351,7 @@ function run() {
             rowB: fuzzyMatch.row,
             reasons: diffs
           });
-          matchedB.add(makeKey(fuzzyMatch.row, idxB_keys));
+          matchedB.add(makeMatchKey(fuzzyMatch.row, idxB_keys));
         } else {
           results.push({
             type: 'only-a',
