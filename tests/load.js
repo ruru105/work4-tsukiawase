@@ -27,6 +27,11 @@ function loadApp() {
     Object.assign(ctx, { __a: a, __b: b });
     vm.runInContext('dataA = __a; dataB = __b;', ctx);
   };
+  // 結果コピー用の状態(lastResults)をテストから差し込む
+  ctx.setResults = (results) => {
+    Object.assign(ctx, { __r: results });
+    vm.runInContext('lastResults = __r;', ctx);
+  };
   return ctx;
 }
 

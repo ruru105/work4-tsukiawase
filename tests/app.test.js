@@ -95,6 +95,93 @@ test('makeMatchKey: セルの境界が違う組み合わせは別のキーにな
   assert.equal(app.makeMatchKey(['x'], [0, 1]), app.makeMatchKey(['x', ''], [0, 1]));
 });
 
+// Excelの貼り付けと同じ規則で、タブ区切りテキストを行・列に読み戻す(引用符で囲んだセルは、中のタブ・改行・引用符をそのまま持つ)
+function parseTsvLikeExcel(text) {
+  const rows = [];
+  let row = [], cell = '', i = 0, quoted = false;
+  while (i < text.length) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i += 2; continue; }
+      if (ch === '"') { quoted = false; i++; continue; }
+      cell += ch; i++; continue;
+    }
+    if (ch === '"' && cell === '') { quoted = true; i++; continue; }
+    if (ch === '\t') { row.push(cell); cell = ''; i++; continue; }
+    if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; i++; continue; }
+    cell += ch; i++;
+  }
+  row.push(cell); rows.push(row);
+  return rows;
+}
+
+function setupCopyData(cellsList) {
+  app.setData({ headers: ['氏名', '部署'], data: [] }, { headers: ['名前', '部署'], data: [] });
+  app.setResults(cellsList.map((row) => ({ severity: 'ok', type: 'ok', rowA: row, rowB: row, reasons: ['一致'], action: '' })));
+}
+
+test('toSheetCell: 特殊文字を含むセルだけを引用符で囲み、引用符は二重にする', () => {
+  assert.equal(app.toSheetCell('山田', '\t'), '山田');
+  // タブ区切りでは、セル内のタブは空白に置き換える(Excelは貼り付け時にタブを捨てて単語がつながるため)
+  assert.equal(app.toSheetCell('北\t営業', '\t'), '北 営業');
+  assert.equal(app.toSheetCell('北\t営業', ','), '"北\t営業"');
+  assert.equal(app.toSheetCell('東京都\n新宿区', '\t'), '"東京都\n新宿区"');
+  assert.equal(app.toSheetCell('a\rb', '\t'), '"a\rb"');
+  assert.equal(app.toSheetCell('"重要"顧客', '\t'), '"""重要""顧客"');
+  // 区切りでない文字は囲まない(タブ区切りではカンマは普通の文字)
+  assert.equal(app.toSheetCell('山田, 太郎', '\t'), '山田, 太郎');
+  assert.equal(app.toSheetCell('山田, 太郎', ','), '"山田, 太郎"');
+  assert.equal(app.toSheetCell(undefined, '\t'), '');
+});
+
+test('toSheetCell: 先頭が = + - @ のセルは数式にならないよう先頭に \' を付ける(数値は除く)', () => {
+  assert.equal(app.toSheetCell('=1+1', '\t'), "'=1+1");
+  assert.equal(app.toSheetCell('+81-90-1234-5678', '\t'), "'+81-90-1234-5678");
+  assert.equal(app.toSheetCell('@SUM(A1)', '\t'), "'@SUM(A1)");
+  assert.equal(app.toSheetCell('-cmd|x', '\t'), "'-cmd|x");
+  // 普通の数値(負の数を含む)は、そのまま数値として貼り付けたい
+  assert.equal(app.toSheetCell('-2000', '\t'), '-2000');
+  assert.equal(app.toSheetCell('1500', '\t'), '1500');
+  assert.equal(app.toSheetCell('090-1234-5678', '\t'), '090-1234-5678');
+});
+
+test('buildResultsText(タブ区切り): タブ・改行・引用符を含むセルでも行と列がずれない', () => {
+  const cells = [
+    ['山田', '営業'],
+    ['北\t営業', '確認済'],
+    ['鈴木', '東京都\n新宿区'],
+    ['佐藤', '"重要"顧客'],
+  ];
+  setupCopyData(cells);
+  const rows = parseTsvLikeExcel(app.buildResultsText('\t'));
+  assert.equal(rows.length, 1 + cells.length);                      // ヘッダ + データ行(行が割れない)
+  rows.forEach((r) => assert.equal(r.length, 9));                   // 全行9列(列がずれない)
+  cells.forEach((c, i) => {
+    const want = c.map((v) => v.replace(/\t/g, ' '));                // セル内のタブは空白になる
+    assert.equal(rows[i + 1][2], want[0]);                           // 表A 1列目
+    assert.equal(rows[i + 1][3], want[1]);                           // 表A 2列目
+    assert.equal(rows[i + 1][5], want[0]);                           // 表B 1列目
+    assert.equal(rows[i + 1][6], want[1]);                           // 表B 2列目
+  });
+});
+
+test('buildResultsText: 先頭が = のセルは、Excelで数式として実行されない', () => {
+  setupCopyData([['=1+1', '営業']]);
+  const rows = parseTsvLikeExcel(app.buildResultsText('\t'));
+  assert.equal(rows[1][2], "'=1+1");
+});
+
+test('buildResultsText(CSV): 同じセルでも、読み戻して元の値になる', () => {
+  const cells = [['北,営業', '確認済'], ['鈴木', '東京都\n新宿区'], ['佐藤', '"重要"顧客']];
+  setupCopyData(cells);
+  const parsed = app.parseCSV(app.buildResultsText(','));
+  assert.equal(parsed.data.length, cells.length);
+  cells.forEach((c, i) => {
+    assert.equal(parsed.data[i][2], c[0]);
+    assert.equal(parsed.data[i][3], c[1]);
+  });
+});
+
 test('normalize: 全角半角・空白・ハイフン・大文字小文字をそろえる', () => {
   assert.equal(app.normalize('ＡＢＣ　０９０ー１２３４'), 'abc090-1234');
   assert.equal(app.normalize(' Tel '), 'tel');
