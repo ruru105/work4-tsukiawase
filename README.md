@@ -1,5 +1,7 @@
 # 作品4:つきあわせ(CSV Diff Tool)
 
+[![tests](https://github.com/ruru105/work4-tsukiawase/actions/workflows/tests.yml/badge.svg)](https://github.com/ruru105/work4-tsukiawase/actions/workflows/tests.yml)
+
 2つのCSV表を比較し、違いや確認が必要な項目を整理するツールです。入金記録と申込名簿のつきあわせなど、「2つの表を見比べて、どこが合っていないかを人の目でチェックする」作業を自動化します。
 
 データはすべてブラウザの中だけで処理され、外部(サーバーなど)には送信されません(任意のGoogleスプレッドシート連携機能を使った場合を除く)。
