@@ -61,6 +61,16 @@ test('cleanData: 列数不足の補完・列数超過の警告', () => {
   assert.ok(rep.issues.some((i) => i.type === 'warn' && i.msg.includes('3行目')));
 });
 
+test('cleanData: 補完の表示は「補完前→補完後」の列数になる', () => {
+  const p = { headers: ['a', 'b', 'c', 'd'], data: [['1'], ['2', 'x', 'y', 'z'], ['3', 'x']] };
+  const rep = app.cleanData(p);
+  same(p.data[0], ['1', '', '', '']);
+  same(p.data[2], ['3', 'x', '', '']);
+  const fixed = rep.issues.filter((i) => i.type === 'fixed').map((i) => i.msg);
+  assert.ok(fixed.includes('2行目: 列数不足を補完（1→4列）'), fixed.join(' / '));
+  assert.ok(fixed.includes('4行目: 列数不足を補完（2→4列）'), fixed.join(' / '));
+});
+
 test('cleanData: 完全重複と空行を除去する', () => {
   const p = { headers: ['a', 'b'], data: [['1', '2'], ['1', '2'], ['', ''], ['3', '4']] };
   const rep = app.cleanData(p);
