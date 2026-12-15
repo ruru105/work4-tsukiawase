@@ -760,8 +760,10 @@ function cleanData(parsed) {
   // 1. Column count consistency — pad short rows, flag long ones
   parsed.data.forEach((row, i) => {
     if (row.length < expectedCols) {
+      // 補完前の列数を先に控えておく(補完後に row.length を読むと「4→4列」のように表示されてしまう)
+      const originalCols = row.length;
       while (row.length < expectedCols) row.push('');
-      report.issues.push({ type: 'fixed', msg: (i + 2) + '行目: 列数不足を補完（' + row.length + '→' + expectedCols + '列）' });
+      report.issues.push({ type: 'fixed', msg: (i + 2) + '行目: 列数不足を補完（' + originalCols + '→' + expectedCols + '列）' });
     } else if (row.length > expectedCols) {
       report.issues.push({ type: 'warn', msg: (i + 2) + '行目: 列数超過（' + row.length + '列、期待' + expectedCols + '列）' });
     }
