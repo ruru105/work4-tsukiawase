@@ -17,8 +17,15 @@ function makeStub() {
 
 function loadApp() {
   const html = fs.readFileSync(path.join(__dirname, '..', 'work4-tsukiawase.html'), 'utf8');
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-  const code = scripts[scripts.length - 1];
+  // 保管済みのテスト対象だけを読み、単独行の本体タグが一組でなければ停止。
+  const lines = html.replaceAll('\r\n', '\n').split('\n');
+  const start = lines.indexOf('<script>');
+  const end = lines.indexOf('</script>', start + 1);
+  if (start < 0 || start !== lines.lastIndexOf('<script>') ||
+      end <= start + 1 || end !== lines.lastIndexOf('</script>')) {
+    throw new Error('本体スクリプトを一意に特定できません');
+  }
+  const code = lines.slice(start + 1, end).join('\n');
   const stub = makeStub();
   const ctx = vm.createContext({ document: stub, window: stub, navigator: stub, console, TextDecoder });
   vm.runInContext(code, ctx);
